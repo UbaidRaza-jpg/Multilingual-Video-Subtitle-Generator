@@ -30,6 +30,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const previewText = document.getElementById("font-preview-text");
 
     const prepareBtn = document.getElementById("prepare-subtitles-btn");
+    const backToEditorBtn = document.getElementById("back-to-editor-btn");
     const generateBtn = document.getElementById("generate-video-btn");
     const editStylesBackBtn = document.getElementById("edit-styles-back-btn");
     const editorReconfigureBtn = document.getElementById("editor-reconfigure-btn");
@@ -126,6 +127,7 @@ document.addEventListener("DOMContentLoaded", () => {
         layoutPreviewImg.removeAttribute("src");
         previewVideoPlayer.removeAttribute("src");
         previewVideoPlayer.load();
+        if (backToEditorBtn) backToEditorBtn.style.display = "none";
     }
 
     // --- Font & Layout Preview Synchronization ---
@@ -465,6 +467,9 @@ document.addEventListener("DOMContentLoaded", () => {
         editorPanel.style.display = "none";
         configPanel.style.display = "block";
         uploadPanel.style.display = "block";
+        if (backToEditorBtn && timelineList.querySelectorAll(".timeline-card").length > 0) {
+            backToEditorBtn.style.display = "inline-flex";
+        }
         configPanel.scrollIntoView({ behavior: "smooth" });
     });
 
@@ -472,8 +477,20 @@ document.addEventListener("DOMContentLoaded", () => {
         downloadPanel.style.display = "none";
         configPanel.style.display = "block";
         uploadPanel.style.display = "block";
+        if (backToEditorBtn && timelineList.querySelectorAll(".timeline-card").length > 0) {
+            backToEditorBtn.style.display = "inline-flex";
+        }
         configPanel.scrollIntoView({ behavior: "smooth" });
     });
+
+    if (backToEditorBtn) {
+        backToEditorBtn.addEventListener("click", () => {
+            configPanel.style.display = "none";
+            uploadPanel.style.display = "none";
+            editorPanel.style.display = "block";
+            editorPanel.scrollIntoView({ behavior: "smooth" });
+        });
+    }
 
     // Start completely over
     startOverEditorBtn.addEventListener("click", () => {
