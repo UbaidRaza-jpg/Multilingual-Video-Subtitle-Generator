@@ -70,7 +70,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self' https: data: 'unsafe-inline'; "
+            "default-src 'self' https: data: blob: 'unsafe-inline'; "
             "frame-ancestors 'none'; "
             "object-src 'none';"
         )
@@ -607,6 +607,7 @@ async def process_video_endpoint(
     task["status"] = "queued"
     task["target_language"] = target_language
     task["error"] = None
+    task["error"] = None
 
     background_tasks.add_task(
         async_process_video_task, 
@@ -698,6 +699,7 @@ async def process_custom_video_endpoint(
 
     task["status"] = "queued"
     task["target_language"] = target_language
+    task["error"] = None
 
     background_tasks.add_task(
         async_process_video_task, 
