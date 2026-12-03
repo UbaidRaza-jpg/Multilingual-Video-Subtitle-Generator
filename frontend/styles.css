@@ -276,6 +276,42 @@ body::before {
     font-weight: 600;
 }
 
+/* Instant Layout Preview & Final Video Preview */
+.layout-preview-wrapper {
+    background-color: #0F172A;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 20px;
+}
+
+.layout-preview-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.layout-preview-img {
+    width: 100%;
+    max-height: 380px;
+    object-fit: contain;
+    border-radius: 8px;
+    background: #000000;
+    display: block;
+}
+
+.video-preview-player {
+    width: 100%;
+    max-height: 440px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: #000000;
+}
+
 /* Action and Buttons */
 .action-bar {
     display: flex;
