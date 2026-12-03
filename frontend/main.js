@@ -1,10 +1,10 @@
 // Multilingual Video Subtitle Generator - Frontend Logic
 document.addEventListener("DOMContentLoaded", () => {
-    // API base URL - Set this to your deployed backend API URL (e.g., "https://your-backend.onrender.com")
-    // It will automatically default to local server when testing locally on localhost.
-    const API_BASE = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
-        ? ""
-        : "https://your-backend.onrender.com"; // <-- REPLACE WITH YOUR ACTUAL RENDER.COM APP URL ONCE DEPLOYED
+    // API base URL - Use same-origin when served from FastAPI, fallback only for static external hosting (e.g. GitHub Pages)
+    const isExternalStaticHost = window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
+    const API_BASE = isExternalStaticHost
+        ? "https://your-backend.onrender.com"
+        : "";
 
     // App state machine variables
     let videoId = null;
@@ -39,6 +39,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const timelineList = document.getElementById("timeline-list");
     const downloadVideoLink = document.getElementById("download-video-link");
     const downloadSrtBtn = document.getElementById("download-srt-btn");
+    const editorDownloadSrtBtn = document.getElementById("editor-download-srt-btn");
+    const previewVideoPlayer = document.getElementById("preview-video-player");
+    const layoutPreviewWrapper = document.getElementById("layout-preview-wrapper");
+    const layoutPreviewImg = document.getElementById("layout-preview-img");
+    const refreshPreviewBtn = document.getElementById("refresh-preview-btn");
 
     const loadingOverlay = document.getElementById("loading-overlay");
     const loadingTitle = document.getElementById("loading-title");
@@ -103,18 +108,27 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function resetUploadState() {
+        if (statusInterval) {
+            clearInterval(statusInterval);
+            statusInterval = null;
+        }
         uploadedFile = null;
         videoId = null;
         originalFilename = "";
+        srtBlocks = [];
         fileInput.value = "";
         dropzone.style.display = "block";
         fileInfo.style.display = "none";
         configPanel.style.display = "none";
         editorPanel.style.display = "none";
         downloadPanel.style.display = "none";
+        layoutPreviewWrapper.style.display = "none";
+        layoutPreviewImg.removeAttribute("src");
+        previewVideoPlayer.removeAttribute("src");
+        previewVideoPlayer.load();
     }
 
-    // --- Font Preview Synchronization ---
+    // --- Font & Layout Preview Synchronization ---
     function updateFontPreview() {
         const selectedFont = fontSelect.value;
         previewBox.style.fontFamily = `'${selectedFont}', sans-serif`;
@@ -122,6 +136,39 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     fontSelect.addEventListener("change", updateFontPreview);
     updateFontPreview(); // Run once initially
+
+    async function updateLayoutPreview() {
+        if (!videoId) return;
+        const params = new URLSearchParams({
+            alignment: document.getElementById("position-select").value,
+            font_size: document.getElementById("font-size-select").value,
+            font_color: document.getElementById("font-color-select").value,
+            font_name: fontSelect.value,
+            border_style: document.getElementById("bg-style-select").value
+        });
+        try {
+            const resp = await fetch(`${API_BASE}/preview/${videoId}?${params.toString()}`);
+            if (resp.ok) {
+                const blob = await resp.blob();
+                const objUrl = URL.createObjectURL(blob);
+                const oldUrl = layoutPreviewImg.dataset.objectUrl;
+                layoutPreviewImg.src = objUrl;
+                layoutPreviewImg.dataset.objectUrl = objUrl;
+                if (oldUrl) URL.revokeObjectURL(oldUrl);
+                layoutPreviewWrapper.style.display = "block";
+            }
+        } catch (err) {
+            console.warn("Preview load skipped:", err);
+        }
+    }
+
+    ["font-name-select", "font-size-select", "font-color-select", "position-select", "bg-style-select"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("change", updateLayoutPreview);
+    });
+    if (refreshPreviewBtn) {
+        refreshPreviewBtn.addEventListener("click", updateLayoutPreview);
+    }
 
     // --- Loading Modal Trigger ---
     function showLoading(title, subtitle) {
@@ -157,8 +204,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const data = await response.json();
             videoId = data.video_id;
             
-            // Show config panel
+            // Show config panel & initial layout preview
             configPanel.style.display = "block";
+            updateLayoutPreview();
             
             // Scroll to config panel
             configPanel.scrollIntoView({ behavior: "smooth" });
@@ -214,17 +262,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // HTML entity escaping helper for XSS defense
-    function escapeHtml(str) {
-        if (!str) return "";
-        return String(str)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#039;");
-    }
-
     // Render timeline segments in editor safely without innerHTML string interpolation
     function renderEditorTimeline(blocks) {
         timelineList.innerHTML = "";
@@ -270,15 +307,15 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // Get current edited segments from the DOM
+    // Get current edited segments from the DOM (preserving multi-line/bilingual text)
     function getEditedSRTContent() {
         let content = "";
         const cards = timelineList.querySelectorAll(".timeline-card");
         
         cards.forEach((card) => {
             const idx = card.dataset.index;
-            const time = card.querySelector(".segment-time-input").value;
-            const text = card.querySelector(".segment-text-input").value.replace(/\n/g, " ");
+            const time = card.querySelector(".segment-time-input").value.trim();
+            const text = card.querySelector(".segment-text-input").value.trim();
             
             content += `${idx}\n${time}\n${text}\n\n`;
         });
@@ -337,26 +374,50 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // 4. Poll Status
     function pollTaskStatus(id) {
+        if (statusInterval) {
+            clearInterval(statusInterval);
+            statusInterval = null;
+        }
         showLoading("Generating Video", "Applying dynamic subtitles and presets. Please keep this browser window open...");
 
+        let consecutiveErrors = 0;
         statusInterval = setInterval(async () => {
             try {
                 const response = await fetch(`${API_BASE}/status/${id}`);
-                if (!response.ok) return;
+                if (!response.ok) {
+                    consecutiveErrors += 1;
+                    if (consecutiveErrors >= 10) {
+                        clearInterval(statusInterval);
+                        statusInterval = null;
+                        hideLoading();
+                        alert(`Lost connection while checking task status (HTTP ${response.status}).`);
+                    }
+                    return;
+                }
 
+                consecutiveErrors = 0;
                 const data = await response.json();
                 
                 if (data.status === "completed") {
                     clearInterval(statusInterval);
+                    statusInterval = null;
                     hideLoading();
                     showDownloadDialog(id);
                 } else if (data.status === "failed") {
                     clearInterval(statusInterval);
+                    statusInterval = null;
                     hideLoading();
                     alert(`Processing failed: ${data.error || "Unknown server error"}`);
                 }
             } catch (error) {
                 console.error("Error checking status:", error);
+                consecutiveErrors += 1;
+                if (consecutiveErrors >= 10) {
+                    clearInterval(statusInterval);
+                    statusInterval = null;
+                    hideLoading();
+                    alert("Network error while checking video processing status.");
+                }
             }
         }, 1000); // Check every second
     }
@@ -364,6 +425,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // 5. Show Final Panel
     function showDownloadDialog(id) {
         downloadVideoLink.href = `${API_BASE}/download/${id}`;
+        previewVideoPlayer.src = `${API_BASE}/download/${id}?inline=true&t=${Date.now()}`;
+        previewVideoPlayer.load();
         
         // Transition Panel
         editorPanel.style.display = "none";
@@ -371,18 +434,29 @@ document.addEventListener("DOMContentLoaded", () => {
         downloadPanel.scrollIntoView({ behavior: "smooth" });
     }
 
-    // Download SRT click handler
-    downloadSrtBtn.addEventListener("click", () => {
+    // Shared SRT download helper
+    function downloadEditedSrt() {
         const srtContent = getEditedSRTContent();
+        if (!srtContent.trim()) {
+            alert("No subtitle blocks are available to download.");
+            return;
+        }
+        const baseName = (originalFilename || "video").replace(/\.[^/.]+$/, "");
         const blob = new Blob([srtContent], { type: "text/srt;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.setAttribute("download", `${originalFilename.split('.')[0]}_subtitles.srt`);
+        link.setAttribute("download", `${baseName}_subtitles.srt`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-    });
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    downloadSrtBtn.addEventListener("click", downloadEditedSrt);
+    if (editorDownloadSrtBtn) {
+        editorDownloadSrtBtn.addEventListener("click", downloadEditedSrt);
+    }
 
     // --- Back Navigation Handlers ---
 
