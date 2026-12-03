@@ -255,6 +255,15 @@
                         </div>
                     </div>
 
+                    <!-- Instant Layout Preview -->
+                    <div class="layout-preview-wrapper" id="layout-preview-wrapper" style="display: none;">
+                        <div class="layout-preview-header">
+                            <span>Instant Layout Preview</span>
+                            <button type="button" id="refresh-preview-btn" class="btn btn-secondary btn-sm">Refresh Preview</button>
+                        </div>
+                        <img id="layout-preview-img" class="layout-preview-img" alt="Subtitle style preview frame" />
+                    </div>
+
                     <div class="action-bar">
                         <button type="button" id="prepare-subtitles-btn" class="btn btn-primary">Prepare &amp; Edit Subtitles</button>
                     </div>
@@ -279,6 +288,7 @@
 
                 <div class="action-bar border-top">
                     <button type="button" id="start-over-editor-btn" class="btn btn-danger">Start Over</button>
+                    <button type="button" id="editor-download-srt-btn" class="btn btn-secondary">Download Subtitles Only (.SRT)</button>
                     <button type="button" id="generate-video-btn" class="btn btn-primary">Generate Subtitled Video</button>
                 </div>
             </section>
@@ -294,6 +304,8 @@
                         <svg class="success-check-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
                         <p class="success-text">Subtitled video was compiled successfully!</p>
                     </div>
+
+                    <video id="preview-video-player" class="video-preview-player" controls playsinline preload="metadata"></video>
 
                     <div class="download-actions">
                         <a href="#" id="download-video-link" class="btn btn-success flex-center" download>
