@@ -322,17 +322,16 @@ def compile_srt_content(blocks) -> str:
     return "\n".join(parts) + "\n"
 
 
-def hex_to_ass_color(hex_str: str) -> str:
+def _get_secret(key: str, default=None):
     """
-    Converts standard HTML color hex (#RRGGBB) to Subtitle ASS primary color format (&H00BBGGRR).
+    Safely read from Streamlit secrets without raising StreamlitSecretNotFoundError locally.
     """
-    hex_str = hex_str.lstrip('#').replace('&H00', '').replace('&H', '')
-    if len(hex_str) == 6:
-        r = hex_str[0:2]
-        g = hex_str[2:4]
-        b = hex_str[4:6]
-        return f"&H00{b}{g}{r}".upper()
-    return "&H00FFFFFF"
+    try:
+        if key in st.secrets:
+            return st.secrets[key]
+    except Exception:
+        pass
+    return os.environ.get(key, default)
 
 
 def render_orbit_loader(title: str, subtitle: str):
@@ -353,11 +352,11 @@ def render_orbit_loader(title: str, subtitle: str):
 
 # Standalone SMTP notifier helper
 def send_standalone_email(to_email: str, status: str, original_filename: str, error_reason: str = None):
-    host = st.secrets.get("SMTP_HOST") or os.environ.get("SMTP_HOST")
-    port = st.secrets.get("SMTP_PORT") or os.environ.get("SMTP_PORT")
-    username = st.secrets.get("SMTP_USERNAME") or os.environ.get("SMTP_USERNAME")
-    password = st.secrets.get("SMTP_PASSWORD") or os.environ.get("SMTP_PASSWORD")
-    from_email = st.secrets.get("SMTP_FROM_EMAIL") or os.environ.get("SMTP_FROM_EMAIL", username)
+    host = _get_secret("SMTP_HOST")
+    port = _get_secret("SMTP_PORT")
+    username = _get_secret("SMTP_USERNAME")
+    password = _get_secret("SMTP_PASSWORD")
+    from_email = _get_secret("SMTP_FROM_EMAIL", username)
     
     if not all([host, port, username, password]):
         print("Standalone Email Notification skipped: SMTP credentials are not configured.")
@@ -594,6 +593,10 @@ def start_over():
         if "uploaded_filepath" in st.session_state and st.session_state.uploaded_filepath:
             if os.path.exists(st.session_state.uploaded_filepath):
                 os.remove(st.session_state.uploaded_filepath)
+        if st.session_state.get("video_id"):
+            prev_file = os.path.join("temp_outputs", f"preview_{st.session_state.video_id}.jpg")
+            if os.path.exists(prev_file):
+                os.remove(prev_file)
     except Exception:
         pass
     st.session_state.step = "upload"
