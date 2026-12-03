@@ -9,7 +9,9 @@ ENV PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     fontconfig \
+    fonts-dejavu-core \
     fonts-freefont-ttf \
+    fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 # Set up working directory
@@ -22,7 +24,7 @@ COPY requirements.txt /app/
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code and frontend files
-COPY main.py core_engine.py /app/
+COPY main.py core_engine.py security.py /app/
 COPY frontend /app/frontend
 
 # Create directory structures and grant full read/write permissions
