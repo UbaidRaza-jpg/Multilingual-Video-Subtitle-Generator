@@ -1,4 +1,7 @@
 import os
+import sys
+import uuid
+import shutil
 import subprocess
 from typing import List, Dict, Any
 from dotenv import load_dotenv
@@ -7,6 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from security import (
+    sanitize_filename,
     validate_font_name,
     validate_font_color,
     validate_font_size,
@@ -66,17 +70,15 @@ def format_time(seconds: float) -> str:
 def get_ffmpeg_subtitles_filter_path(srt_path: str) -> str:
     """
     Format the subtitle file path to be safe for FFmpeg's subtitles filter.
-    Handles Windows path separators and drive letters.
+    Applies FFmpeg's two-level filtergraph escaping (filter option + filtergraph).
     """
-    abs_path = os.path.abspath(srt_path)
-    # Replace backslashes with forward slashes
-    path_with_slashes = abs_path.replace("\\", "/")
-    # Escape colon for Windows drive letters (e.g. C:/... -> C\:/...)
-    if len(path_with_slashes) > 1 and path_with_slashes[1] == ':':
-        path_with_slashes = path_with_slashes[0] + "\\:" + path_with_slashes[2:]
-    # Escape single quotes for the FFmpeg filter
-    escaped_path = path_with_slashes.replace("'", "'\\\\''")
-    return f"subtitles='{escaped_path}'"
+    abs_path = os.path.abspath(srt_path).replace("\\", "/")
+    # Level 1 (filter option value): escape \, :, and '
+    escaped = abs_path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+    # Level 2 (filtergraph): escape \, ', [, ], ,, ;, and spaces
+    for ch in ("\\", "'", "[", "]", ",", ";", " "):
+        escaped = escaped.replace(ch, f"\\{ch}")
+    return f"subtitles={escaped}"
 
 
 def transcribe_video(video_path: str, output_srt_path: str, model_size: str = "small", segmentation_mode: str = "line_by_line") -> bool:
@@ -336,32 +338,82 @@ def translate_srt(input_srt_path: str, output_srt_path: str, target_lang: str, b
     return True
 
 
+_FFMPEG_EXECUTABLE = None
+
+
 def get_ffmpeg_executable() -> str:
     """
-    Detect the FFmpeg executable. Try system-level 'ffmpeg' first, and
-    fallback to imageio_ffmpeg's static binary if available and system-level is missing.
+    Detect and cache the FFmpeg executable. Try system-level 'ffmpeg' first,
+    then fallback to imageio_ffmpeg's static binary.
     """
+    global _FFMPEG_EXECUTABLE
+    if _FFMPEG_EXECUTABLE:
+        return _FFMPEG_EXECUTABLE
+
+    system_ffmpeg = shutil.which("ffmpeg")
+    if system_ffmpeg:
+        _FFMPEG_EXECUTABLE = system_ffmpeg
+        return _FFMPEG_EXECUTABLE
+
     try:
-        subprocess.run(["ffmpeg", "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return "ffmpeg"
+        import imageio_ffmpeg
+        ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+        if os.path.exists(ffmpeg_path):
+            print(f"System-level ffmpeg not found. Using static binary from imageio-ffmpeg: {ffmpeg_path}")
+            _FFMPEG_EXECUTABLE = ffmpeg_path
+            return _FFMPEG_EXECUTABLE
     except Exception:
+        pass
+
+    _FFMPEG_EXECUTABLE = "ffmpeg"
+    return _FFMPEG_EXECUTABLE
+
+
+def resolve_subtitle_font(font_name: str) -> str:
+    """
+    Resolve font_name to a font available on Linux containers when Windows-only
+    fonts are absent, ensuring libass always renders visible glyphs.
+    """
+    font_name = validate_font_name(font_name)
+    if not sys.platform.startswith("linux"):
+        return font_name
+
+    # Check if fontconfig reports an exact match for the requested family
+    fc_list = shutil.which("fc-list")
+    if fc_list:
         try:
-            import imageio_ffmpeg
-            ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
-            if os.path.exists(ffmpeg_path):
-                print(f"System-level ffmpeg not found. Using static binary from imageio-ffmpeg: {ffmpeg_path}")
-                return ffmpeg_path
+            res = subprocess.run([fc_list, font_name, "family"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=3)
+            if res.returncode == 0 and font_name.lower() in res.stdout.lower():
+                return font_name
         except Exception:
             pass
-    return "ffmpeg"
+
+    linux_fallbacks = {
+        "Consolas": "DejaVu Sans Mono",
+        "Courier New": "Liberation Mono",
+        "Georgia": "Liberation Serif",
+        "Times New Roman": "Liberation Serif",
+    }
+    return linux_fallbacks.get(font_name, "DejaVu Sans")
+
+
+def _build_force_style(alignment: int, font_size: int, font_color: str, font_name: str, border_style: str) -> str:
+    """
+    Build the ASS force_style option string for FFmpeg subtitles filter.
+    """
+    resolved_font = resolve_subtitle_font(font_name)
+    if border_style == "box":
+        ass_border = "BorderStyle=3,Outline=4,Shadow=0,OutlineColour=&H80000000,BackColour=&H80000000"
+    else:
+        ass_border = "BorderStyle=1,Outline=2,Shadow=1,OutlineColour=&H00000000,BackColour=&H00000000"
+    return f"Alignment={alignment},FontSize={font_size},PrimaryColour={font_color},FontName={resolved_font},{ass_border}"
 
 
 def generate_subtitle_preview(video_path: str, alignment: int, font_size: int, font_color: str, output_image_path: str, font_name: str = "Arial", border_style: str = "outline") -> bool:
     """
-    Extracts a single frame from video_path at the 1-second mark and burns a 
+    Extracts a single frame from video_path (at 1s, or 0s for short clips) and burns a
     sample subtitle onto it at the specified alignment, size, color, font, and border style.
     """
-    # Sanitize and validate all styling parameters to prevent filter injection
     alignment = validate_alignment(alignment)
     font_size = validate_font_size(font_size)
     font_color = validate_font_color(font_color)
@@ -369,59 +421,47 @@ def generate_subtitle_preview(video_path: str, alignment: int, font_size: int, f
     border_style = validate_border_style(border_style)
 
     print(f"Generating preview for {video_path} with alignment={alignment}, size={font_size}, color={font_color}, font={font_name}, border_style={border_style}...")
-    
-    # Ensure temp directories exist
+
     os.makedirs("temp_outputs", exist_ok=True)
-    
-    dummy_srt = os.path.join("temp_outputs", "dummy_preview.srt")
-    with open(dummy_srt, "w", encoding="utf-8") as f:
-        f.write("1\n00:00:00,000 --> 00:00:05,000\n[Sample Subtitle Location Preview]\n\n")
-        
-    subtitles_filter = get_ffmpeg_subtitles_filter_path(dummy_srt)
-    
-    # Border styling attributes for ASS format
-    if border_style == "box":
-        ass_border = "BorderStyle=3,Outline=4,Shadow=0,OutlineColour=&H80000000,BackColour=&H80000000"
-    else:
-        ass_border = "BorderStyle=1,Outline=2,Shadow=1,OutlineColour=&H00000000,BackColour=&H00000000"
-        
-    # Append styling overrides to force_style
-    subtitles_filter += f":force_style='Alignment={alignment},FontSize={font_size},PrimaryColour={font_color},FontName={font_name},{ass_border}'"
-    
-    ffmpeg_exe = get_ffmpeg_executable()
-    
-    command = [
-        ffmpeg_exe,
-        "-y",
-        "-ss", "00:00:01.000",
-        "-i", video_path,
-        "-vf", subtitles_filter,
-        "-vframes", "1",
-        output_image_path
-    ]
-    
-    print(f"Executing preview command: {' '.join(command)}")
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    
-    # Clean up dummy srt
+    dummy_srt = os.path.join("temp_outputs", f"dummy_preview_{uuid.uuid4().hex}.srt")
+
     try:
-        if os.path.exists(dummy_srt):
-            os.remove(dummy_srt)
-    except Exception as e:
-        print(f"Warning: Could not remove preview dummy srt: {e}")
-        
-    if result.returncode != 0:
-        print(f"Preview extraction failed: {result.stderr}")
+        with open(dummy_srt, "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,000 --> 00:00:05,000\n[Sample Subtitle Location Preview]\n\n")
+
+        force_style = _build_force_style(alignment, font_size, font_color, font_name, border_style)
+        subtitles_filter = f"{get_ffmpeg_subtitles_filter_path(dummy_srt)}:force_style='{force_style}'"
+        ffmpeg_exe = get_ffmpeg_executable()
+
+        for seek_time in ("00:00:01.000", "00:00:00.000"):
+            command = [
+                ffmpeg_exe,
+                "-y",
+                "-ss", seek_time,
+                "-i", video_path,
+                "-vf", subtitles_filter,
+                "-vframes", "1",
+                output_image_path
+            ]
+            print(f"Executing preview command: {' '.join(command)}")
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if result.returncode == 0 and os.path.exists(output_image_path) and os.path.getsize(output_image_path) > 0:
+                return True
+            print(f"Preview extraction at {seek_time} failed: {result.stderr}")
+
         return False
-        
-    return True
+    finally:
+        try:
+            if os.path.exists(dummy_srt):
+                os.remove(dummy_srt)
+        except Exception as e:
+            print(f"Warning: Could not remove preview dummy srt: {e}")
 
 
 def burn_subtitles(video_path: str, srt_path: str, output_path: str, alignment: int = 2, font_size: int = 20, font_color: str = "&H00FFFFFF", resolution_cap: str = "original", font_name: str = "Arial", border_style: str = "outline") -> bool:
     """
     Hardcode (burn) subtitles into video_path using ffmpeg with selected alignment, size, color, resolution, font, and border style.
     """
-    # Sanitize and validate all styling and resolution parameters to prevent filter injection
     alignment = validate_alignment(alignment)
     font_size = validate_font_size(font_size)
     font_color = validate_font_color(font_color)
@@ -430,54 +470,55 @@ def burn_subtitles(video_path: str, srt_path: str, output_path: str, alignment: 
     resolution_cap = validate_resolution_cap(resolution_cap)
 
     print(f"Burning subtitles from {srt_path} into {video_path} at alignment={alignment}, size={font_size}, color={font_color}, resolution_cap={resolution_cap}, font={font_name}, border_style={border_style}...")
-    
-    # Build filter graph (scaling first, then drawing subtitles)
+
+    # Build filter graph (scaling first, then drawing subtitles if non-empty)
     filters = []
     if resolution_cap == "720p":
         filters.append("scale=-2:'min(ih,720)'")
     elif resolution_cap == "480p":
         filters.append("scale=-2:'min(ih,480)'")
-        
-    subtitles_filter = get_ffmpeg_subtitles_filter_path(srt_path)
-    
-    # Border styling attributes for ASS format
-    if border_style == "box":
-        ass_border = "BorderStyle=3,Outline=4,Shadow=0,OutlineColour=&H80000000,BackColour=&H80000000"
+
+    has_subtitle_blocks = bool(parse_srt(srt_path))
+    if has_subtitle_blocks:
+        force_style = _build_force_style(alignment, font_size, font_color, font_name, border_style)
+        subtitles_filter = f"{get_ffmpeg_subtitles_filter_path(srt_path)}:force_style='{force_style}'"
+        filters.append(subtitles_filter)
     else:
-        ass_border = "BorderStyle=1,Outline=2,Shadow=1,OutlineColour=&H00000000,BackColour=&H00000000"
-        
-    subtitles_filter += f":force_style='Alignment={alignment},FontSize={font_size},PrimaryColour={font_color},FontName={font_name},{ass_border}'"
-    filters.append(subtitles_filter)
-    
-    filter_graph = ",".join(filters)
+        print(f"Warning: SRT file '{srt_path}' contains no subtitle blocks; exporting video without subtitle overlay.")
+
     ffmpeg_exe = get_ffmpeg_executable()
-    
+    vf_args = ["-vf", ",".join(filters)] if filters else []
+
     # Try with audio copy first for speed/quality retention
     command = [
         ffmpeg_exe,
         "-y",
         "-i", video_path,
-        "-vf", filter_graph,
+        *vf_args,
         "-c:v", "libx264",
         "-preset", "ultrafast",
         "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
         "-c:a", "copy",
         output_path
     ]
-    
+
     print(f"Executing: {' '.join(command)}")
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    
+
     if result.returncode != 0:
         print("FFmpeg with audio copy failed. Trying with audio re-encoding (AAC)...")
         command_fallback = [
             ffmpeg_exe,
             "-y",
             "-i", video_path,
-            "-vf", filter_graph,
+            *vf_args,
             "-c:v", "libx264",
             "-preset", "ultrafast",
             "-crf", "23",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
             "-c:a", "aac",
             output_path
         ]
@@ -486,12 +527,12 @@ def burn_subtitles(video_path: str, srt_path: str, output_path: str, alignment: 
         if result_fallback.returncode != 0:
             print(f"FFmpeg fallback failed. stderr:\n{result_fallback.stderr}")
             return False
-            
+
     print(f"Successfully burned subtitles. Output saved to {output_path}")
     return True
 
 
-def process_video(input_path: str, target_language: str, alignment: int = 2, font_size: int = 20, font_color: str = "&H00FFFFFF", model_size: str = "small", resolution_cap: str = "original", segmentation_mode: str = "line_by_line", font_name: str = "Arial", border_style: str = "outline", srt_path: str = None) -> str:
+def process_video(input_path: str, target_language: str, alignment: int = 2, font_size: int = 20, font_color: str = "&H00FFFFFF", model_size: str = "small", resolution_cap: str = "original", segmentation_mode: str = "line_by_line", font_name: str = "Arial", border_style: str = "outline", srt_path: str = None, bilingual: bool = False) -> str:
     """
     Process the input video by transcribing it, translating the transcript,
     and hardcoding the translated subtitles.
@@ -508,11 +549,11 @@ def process_video(input_path: str, target_language: str, alignment: int = 2, fon
         font_name (str): The text font name.
         border_style (str): Outline or solid background box.
         srt_path (str): Optional path to an already processed/edited SRT file to bypass transcription.
+        bilingual (bool): Stack original speech and translated text when transcribing directly.
 
     Returns:
         str: The path to the final output video file, or empty string on failure.
     """
-    # Sanitize and validate inputs
     target_language = validate_language_code(target_language)
     alignment = validate_alignment(alignment)
     font_size = validate_font_size(font_size)
@@ -521,21 +562,21 @@ def process_video(input_path: str, target_language: str, alignment: int = 2, fon
     border_style = validate_border_style(border_style)
     resolution_cap = validate_resolution_cap(resolution_cap)
 
-    print(f"Starting process_video for {input_path} (target language: {target_language}, alignment: {alignment}, size: {font_size}, color: {font_color}, resolution_cap: {resolution_cap}, font_name: {font_name}, border_style: {border_style}, custom_srt: {srt_path})")
-    
+    print(f"Starting process_video for {input_path} (target language: {target_language}, alignment: {alignment}, size: {font_size}, color: {font_color}, resolution_cap: {resolution_cap}, font_name: {font_name}, border_style: {border_style}, custom_srt: {srt_path}, bilingual: {bilingual})")
+
     if not os.path.exists(input_path):
         print(f"Error: Input file {input_path} does not exist.")
         return ""
-        
-    # Ensure temp directories exist
+
     os.makedirs("temp_outputs", exist_ok=True)
-    
-    filename = os.path.splitext(os.path.basename(input_path))[0]
-    
-    raw_srt_path = os.path.join("temp_outputs", f"{filename}_raw.srt")
-    translated_srt_path = os.path.join("temp_outputs", f"{filename}_{target_language}.srt")
-    output_video_path = os.path.join("temp_outputs", f"{filename}_subtitled_{target_language}.mp4")
-    
+
+    safe_base = os.path.splitext(sanitize_filename(os.path.basename(input_path)))[0]
+    run_uid = uuid.uuid4().hex
+
+    raw_srt_path = os.path.join("temp_outputs", f"{safe_base}_{run_uid}_raw.srt")
+    translated_srt_path = os.path.join("temp_outputs", f"{safe_base}_{run_uid}_{target_language}.srt")
+    output_video_path = os.path.join("temp_outputs", f"{safe_base}_{run_uid}_subtitled_{target_language}.mp4")
+
     try:
         # Check if we should bypass transcription and burn the provided SRT file directly
         if srt_path and os.path.exists(srt_path):
@@ -549,17 +590,17 @@ def process_video(input_path: str, target_language: str, alignment: int = 2, fon
         transcribe_success = transcribe_video(input_path, raw_srt_path, model_size=model_size, segmentation_mode=segmentation_mode)
         if not transcribe_success:
             raise Exception("Transcription failed.")
-            
+
         # Step 2: Translate
-        translate_success = translate_srt(raw_srt_path, translated_srt_path, target_language)
+        translate_success = translate_srt(raw_srt_path, translated_srt_path, target_language, bilingual=bilingual)
         if not translate_success:
             raise Exception("Translation failed.")
-            
-        # Step-3: Burn subtitles with selected styles and resolution cap
+
+        # Step 3: Burn subtitles with selected styles and resolution cap
         burn_success = burn_subtitles(input_path, translated_srt_path, output_video_path, alignment, font_size, font_color, resolution_cap=resolution_cap, font_name=font_name, border_style=border_style)
         if not burn_success:
             raise Exception("Subtitle burning failed.")
-            
+
         # Clean up temporary SRT files
         try:
             if os.path.exists(raw_srt_path):
@@ -568,16 +609,15 @@ def process_video(input_path: str, target_language: str, alignment: int = 2, fon
                 os.remove(translated_srt_path)
         except Exception as e:
             print(f"Warning: Could not remove temporary SRT files: {e}")
-            
+
         print(f"Successfully processed video. Output file at: {output_video_path}")
         return output_video_path
-        
+
     except Exception as e:
         print(f"An unexpected error occurred during video processing: {e}")
         import traceback
         traceback.print_exc()
-        
-        # Clean up all temporary and output files on failure
+
         for temp_file in [raw_srt_path, translated_srt_path, output_video_path]:
             if os.path.exists(temp_file):
                 try:
