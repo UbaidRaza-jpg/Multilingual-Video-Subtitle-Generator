@@ -294,17 +294,32 @@ API_URL = os.environ.get("API_URL", "http://localhost:8000")
 # Check if backend FastAPI server is running
 if "use_api" not in st.session_state:
     try:
-        requests.get(API_URL, timeout=1.0)
-        st.session_state.use_api = True
+        health_resp = requests.get(f"{API_URL}/health", timeout=1.5)
+        st.session_state.use_api = health_resp.status_code == 200 and health_resp.json().get("status") == "ok"
     except Exception:
         st.session_state.use_api = False
 
 # Try importing core engine locally for Standalone Mode fallback
 try:
     from core_engine import process_video, generate_subtitle_preview, transcribe_video, translate_srt, parse_srt, write_srt
+    from security import sanitize_filename
     LOCAL_ENGINE_AVAILABLE = True
 except ImportError:
     LOCAL_ENGINE_AVAILABLE = False
+    def sanitize_filename(name: str) -> str:
+        return os.path.basename(name or "video.mp4").replace("'", "_")
+
+
+def compile_srt_content(blocks) -> str:
+    """
+    Serialize subtitle timeline blocks into standard SRT format.
+    """
+    if not blocks:
+        return ""
+    parts = []
+    for block in blocks:
+        parts.append(f"{block['index']}\n{block['timestamp']}\n{block['text']}\n")
+    return "\n".join(parts) + "\n"
 
 
 def hex_to_ass_color(hex_str: str) -> str:
@@ -616,15 +631,13 @@ def show_configure_dialog():
                     "segmentation_mode": st.session_state.params["segmentation_mode_code"],
                     "bilingual": st.session_state.params["bilingual"]
                 }
-                response = requests.post(f"{API_URL}/transcribe/{st.session_state.video_id}", data=payload)
+                response = requests.post(f"{API_URL}/transcribe/{st.session_state.video_id}", data=payload, timeout=600)
                 if response.status_code == 200:
                     res_data = response.json()
                     st.session_state.srt_blocks = res_data["blocks"]
                     
                     # Compile default SRT bytes
-                    srt_content = ""
-                    for block in st.session_state.srt_blocks:
-                        srt_content += f"{block['index']}\n{block['timestamp']}\n{block['text']}\n\n"
+                    srt_content = compile_srt_content(st.session_state.srt_blocks)
                     st.session_state.final_srt_bytes = srt_content.encode("utf-8")
                     
                     st.session_state.is_preparing = False
@@ -643,9 +656,10 @@ def show_configure_dialog():
             # Standalone Local transcription/translation
             if LOCAL_ENGINE_AVAILABLE:
                 try:
-                    filename = os.path.splitext(st.session_state.uploaded_filename)[0]
-                    raw_srt_path = os.path.join("temp_outputs", f"{filename}_raw_{uuid.uuid4().hex}.srt")
-                    trans_srt_path = os.path.join("temp_outputs", f"{filename}_trans_{uuid.uuid4().hex}.srt")
+                    os.makedirs("temp_outputs", exist_ok=True)
+                    safe_base = os.path.splitext(sanitize_filename(st.session_state.uploaded_filename))[0]
+                    raw_srt_path = os.path.join("temp_outputs", f"{safe_base}_raw_{uuid.uuid4().hex}.srt")
+                    trans_srt_path = os.path.join("temp_outputs", f"{safe_base}_trans_{uuid.uuid4().hex}.srt")
                     
                     transcribe_video(
                         st.session_state.uploaded_filepath, 
@@ -688,23 +702,20 @@ def show_configure_dialog():
         # Hover loader for video hardcoding step
         render_orbit_loader("Generating Subtitled Video", "Burning styling and edited subtitle blocks into the final video file...")
         
-        # Save edited blocks back to a temp file
-        filename = os.path.splitext(st.session_state.uploaded_filename)[0]
-        edited_srt_path = os.path.join("temp_outputs", f"{filename}_edited_{uuid.uuid4().hex}.srt")
+        safe_base = os.path.splitext(sanitize_filename(st.session_state.uploaded_filename))[0]
+        edited_srt_path = os.path.join("temp_outputs", f"{safe_base}_edited_{uuid.uuid4().hex}.srt")
         
         # Re-compile final SRT bytes from editor
-        srt_content = ""
-        for block in st.session_state.srt_blocks:
-            srt_content += f"{block['index']}\n{block['timestamp']}\n{block['text']}\n\n"
+        srt_content = compile_srt_content(st.session_state.srt_blocks)
         st.session_state.final_srt_bytes = srt_content.encode("utf-8")
         
-        # Write to local file
+        # Write to local file for standalone mode
         os.makedirs("temp_outputs", exist_ok=True)
         with open(edited_srt_path, "w", encoding="utf-8") as f:
             f.write(srt_content)
             
         if st.session_state.use_api:
-            # API Mode hardcoding
+            # API Mode hardcoding: upload edited SRT directly to /process_custom/{video_id}
             try:
                 payload = {
                     "target_language": st.session_state.params["target_lang_code"],
@@ -716,36 +727,57 @@ def show_configure_dialog():
                     "segmentation_mode": st.session_state.params["segmentation_mode_code"],
                     "font_name": st.session_state.params["font_name"],
                     "border_style": st.session_state.params["border_style"],
-                    "srt_path": edited_srt_path,
-                    "email": st.session_state.params.get("email")
                 }
-                
-                response = requests.post(f"{API_URL}/process/{st.session_state.video_id}", data=payload)
+                if st.session_state.params.get("email"):
+                    payload["email"] = st.session_state.params["email"]
+
+                files = {"srt_file": ("edited.srt", st.session_state.final_srt_bytes, "text/plain")}
+                response = requests.post(
+                    f"{API_URL}/process_custom/{st.session_state.video_id}",
+                    data=payload,
+                    files=files,
+                    timeout=30
+                )
                 if response.status_code == 200:
                     task_data = response.json()
                     task_id = task_data["task_id"]
                     
                     status = "queued"
-                    start_time = time.time()
+                    poll_errors = 0
+                    error_detail = None
                     
                     while status in ["queued", "processing", "uploaded"]:
+                        time.sleep(1.5)
                         try:
-                            status_resp = requests.get(f"{API_URL}/status/{task_id}")
+                            status_resp = requests.get(f"{API_URL}/status/{task_id}", timeout=10)
                             if status_resp.status_code == 200:
-                                status = status_resp.json()["status"]
-                            time.sleep(2.0)
+                                poll_errors = 0
+                                resp_json = status_resp.json()
+                                status = resp_json["status"]
+                                error_detail = resp_json.get("error")
+                            else:
+                                poll_errors += 1
                         except Exception:
-                            pass
+                            poll_errors += 1
+                        if poll_errors >= 10:
+                            status = "failed"
+                            error_detail = "Lost connection while polling server status."
+                            break
                             
                     if status == "completed":
-                        video_resp = requests.get(f"{API_URL}/download/{task_id}")
+                        video_resp = requests.get(f"{API_URL}/download/{task_id}", timeout=120)
                         if video_resp.status_code == 200:
                             st.session_state.final_video_bytes = video_resp.content
                             st.session_state.is_processing = False
                             st.session_state.step = "download"
                             st.rerun()
+                        else:
+                            st.error(f"Failed to download subtitled video (HTTP {video_resp.status_code}).")
+                            if st.button("Close"):
+                                st.session_state.is_processing = False
+                                st.rerun()
                     else:
-                        st.error("Subtitle burning failed on the server.")
+                        st.error(f"Subtitle burning failed on the server: {error_detail or 'Unknown error'}")
                         if st.button("Close"):
                             st.session_state.is_processing = False
                             st.rerun()
@@ -974,14 +1006,14 @@ def show_configure_dialog():
                             "font_name": font_name,
                             "border_style": border_style
                         }
-                        preview_resp = requests.get(f"{API_URL}/preview/{st.session_state.video_id}", params=params)
+                        preview_resp = requests.get(f"{API_URL}/preview/{st.session_state.video_id}", params=params, timeout=30)
                         if preview_resp.status_code == 200:
                             st.image(preview_resp.content, caption="Approximate layout styling on first frame", use_container_width=True)
                         else:
                             st.warning("Preview frame could not be loaded from API.")
                     else:
                         if LOCAL_ENGINE_AVAILABLE:
-                            preview_filename = f"preview_{st.session_state.video_id}_{align_code}_{size_code}_{color_code.replace('&','').replace('#','')}_{font_name}_{border_style}.jpg"
+                            preview_filename = f"preview_{st.session_state.video_id}.jpg"
                             preview_filepath = os.path.join("temp_outputs", preview_filename)
                             success = generate_subtitle_preview(
                                 st.session_state.uploaded_filepath,
@@ -1024,17 +1056,20 @@ def show_configure_dialog():
             # Editor container
             editor_container = st.container()
             with editor_container:
+                if not st.session_state.srt_blocks:
+                    st.info("No speech was detected in this video. You can still proceed or upload another video.")
                 for idx, block in enumerate(st.session_state.srt_blocks):
                     col_idx, col_time, col_field = st.columns([1, 2, 7])
                     with col_idx:
-                        st.markdown(f"<strong style='color:#A855F7;'>#{block['index']}</strong>", unsafe_allow_html=True)
+                        st.markdown(f"<strong style='color:#38BDF8;'>#{block['index']}</strong>", unsafe_allow_html=True)
                     with col_time:
                         st.caption(block['timestamp'])
                     with col_field:
-                        # Display text input field for each block
-                        st.session_state.srt_blocks[idx]["text"] = st.text_input(
+                        # Use text_area to preserve multi-line/bilingual subtitle formatting
+                        st.session_state.srt_blocks[idx]["text"] = st.text_area(
                             label=f"Edit Subtitle Text #{block['index']}",
                             value=block["text"],
+                            height=68,
                             key=f"srt_edit_{block['index']}_{idx}",
                             label_visibility="collapsed"
                         )
@@ -1148,11 +1183,23 @@ def show_configure_dialog():
             st.divider()
             
             # Action Buttons
-            col_back, col_go = st.columns(2)
+            edited_srt_bytes = compile_srt_content(st.session_state.srt_blocks).encode("utf-8")
+            srt_only_filename = f"{os.path.splitext(sanitize_filename(st.session_state.uploaded_filename))[0]}_subtitles.srt"
+
+            col_back, col_dl_only, col_go = st.columns(3)
             with col_back:
                 if st.button("Reset & Start Over"):
                     st.session_state.srt_blocks = None
                     st.rerun()
+            with col_dl_only:
+                st.download_button(
+                    label="Download Subtitles Only (.SRT)",
+                    data=edited_srt_bytes,
+                    file_name=srt_only_filename,
+                    mime="text/plain",
+                    on_click="ignore",
+                    disabled=not bool(st.session_state.srt_blocks)
+                )
             with col_go:
                 if st.button("Generate Subtitled Video"):
                     st.session_state.is_processing = True
@@ -1172,23 +1219,26 @@ def show_download_dialog():
         col_dl_video, col_dl_srt = st.columns(2)
         
         with col_dl_video:
-            output_filename = f"{os.path.splitext(st.session_state.uploaded_filename)[0]}_subtitled.mp4"
+            output_filename = f"{os.path.splitext(sanitize_filename(st.session_state.uploaded_filename))[0]}_subtitled.mp4"
             st.download_button(
                 label="Download Subtitled Video",
                 data=st.session_state.final_video_bytes,
                 file_name=output_filename,
-                mime="video/mp4"
+                mime="video/mp4",
+                on_click="ignore"
             )
             
         with col_dl_srt:
-            if st.session_state.final_srt_bytes:
-                srt_output_filename = f"{os.path.splitext(st.session_state.uploaded_filename)[0]}_subtitles.srt"
-                st.download_button(
-                    label="Download Subtitles (.SRT)",
-                    data=st.session_state.final_srt_bytes,
-                    file_name=srt_output_filename,
-                    mime="text/plain"
-                )
+            srt_data = st.session_state.final_srt_bytes or compile_srt_content(st.session_state.srt_blocks).encode("utf-8")
+            srt_output_filename = f"{os.path.splitext(sanitize_filename(st.session_state.uploaded_filename))[0]}_subtitles.srt"
+            st.download_button(
+                label="Download Subtitles (.SRT)",
+                data=srt_data,
+                file_name=srt_output_filename,
+                mime="text/plain",
+                on_click="ignore",
+                disabled=not bool(srt_data)
+            )
     else:
         st.error("No completed file found in session memory.")
         
@@ -1224,7 +1274,7 @@ if st.session_state.step == "upload":
             with st.spinner("Uploading video file to server..."):
                 try:
                     files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
-                    r = requests.post(f"{API_URL}/upload", files=files)
+                    r = requests.post(f"{API_URL}/upload", files=files, timeout=120)
                     if r.status_code == 200:
                         res = r.json()
                         st.session_state.video_id = res["video_id"]
