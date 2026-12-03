@@ -271,23 +271,30 @@ def translate_srt(input_srt_path: str, output_srt_path: str, target_lang: str, b
             print(f"Google Cloud Official API translation failed: {e}. Falling back...")
             translated_texts = []  # reset and fallback
  
-    # Attempt 3: Free translation fallback (deep-translator or googletrans)
+    # Attempt 3: Free translation fallback (deep-translator batch, then googletrans)
     if not translated_texts:
         try:
             from deep_translator import GoogleTranslator
-            print("Using deep-translator (GoogleTranslator)...")
+            print("Using deep-translator (GoogleTranslator batch)...")
             translator = GoogleTranslator(source='auto', target=target_lang)
-            for text in texts_to_translate:
-                if not text or text.strip() == "":
-                    translated_texts.append("")
-                else:
-                    try:
-                        translated_texts.append(translator.translate(text))
-                    except Exception as e_line:
-                        print(f"Line translation failed for '{text}': {e_line}")
-                        translated_texts.append(text)
+            chunk_size = 30
+            for i in range(0, len(texts_to_translate), chunk_size):
+                chunk = texts_to_translate[i : i + chunk_size]
+                non_empty_indices = [idx for idx, t in enumerate(chunk) if t and t.strip()]
+                if not non_empty_indices:
+                    translated_texts.extend([""] * len(chunk))
+                    continue
+                batch_inputs = [chunk[idx] for idx in non_empty_indices]
+                batch_outputs = translator.translate_batch(batch_inputs)
+                if not isinstance(batch_outputs, list) or len(batch_outputs) != len(batch_inputs):
+                    raise RuntimeError("Unexpected batch response from deep-translator")
+                mapped = list(chunk)
+                for idx, translated_val in zip(non_empty_indices, batch_outputs):
+                    mapped[idx] = translated_val if translated_val else chunk[idx]
+                translated_texts.extend(mapped)
         except Exception as e_dt:
-            print(f"deep-translator unavailable or failed: {e_dt}. Trying googletrans...")
+            print(f"deep-translator batch unavailable or failed: {e_dt}. Trying googletrans...")
+            translated_texts = []
             try:
                 from googletrans import Translator
                 translator = Translator()
@@ -303,7 +310,7 @@ def translate_srt(input_srt_path: str, output_srt_path: str, target_lang: str, b
                         print(f"Translation chunk failed: {e}. Retrying line by line...")
                         for text in chunk:
                             try:
-                                if text.strip() == "":
+                                if not text or text.strip() == "":
                                     translated_texts.append("")
                                 else:
                                     t = translator.translate(text, dest=target_lang)
