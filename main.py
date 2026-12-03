@@ -208,6 +208,11 @@ async def require_admin_auth(
 # Serve Custom Frontend Files
 # =====================================================================
 
+@app.get("/health")
+async def health_check():
+    return {"status": "ok"}
+
+
 @app.get("/")
 async def serve_index():
     return FileResponse("frontend/index.html")
@@ -368,11 +373,12 @@ def send_email_notification(to_email: str, task_id: str, status: str, filename: 
 # Video Processing Background Task
 # =====================================================================
 
-def async_process_video_task(task_id: str, input_path: str, target_language: str, alignment: int, font_size: int, font_color: str, email: str = None, model_size: str = "small", resolution_cap: str = "original", segmentation_mode: str = "line_by_line", font_name: str = "Arial", border_style: str = "outline", srt_path: str = None):
+def async_process_video_task(task_id: str, input_path: str, target_language: str, alignment: int, font_size: int, font_color: str, email: str = None, model_size: str = "small", resolution_cap: str = "original", segmentation_mode: str = "line_by_line", font_name: str = "Arial", border_style: str = "outline", srt_path: str = None, bilingual: bool = False):
     original_filename = tasks_db[task_id]["original_filename"]
     try:
         tasks_db[task_id]["status"] = "processing"
-        
+        tasks_db[task_id]["error"] = None
+
         output_path = process_video(
             input_path,
             target_language,
@@ -384,39 +390,33 @@ def async_process_video_task(task_id: str, input_path: str, target_language: str
             segmentation_mode=segmentation_mode,
             font_name=font_name,
             border_style=border_style,
-            srt_path=srt_path
+            srt_path=srt_path,
+            bilingual=bilingual
         )
-        
+
         if output_path and os.path.exists(output_path):
             tasks_db[task_id]["status"] = "completed"
             tasks_db[task_id]["output_path"] = output_path
-            
+
             if email:
                 send_email_notification(email, task_id, "completed", original_filename)
         else:
             tasks_db[task_id]["status"] = "failed"
             error_msg = "Subtitle processing failed to produce output video."
             tasks_db[task_id]["error"] = error_msg
-            
+
             if email:
                 send_email_notification(email, task_id, "failed", original_filename, error_msg)
-            
+
     except Exception as e:
         tasks_db[task_id]["status"] = "failed"
         tasks_db[task_id]["error"] = str(e)
-        
+
         if email:
             send_email_notification(email, task_id, "failed", original_filename, str(e))
-        
+
     finally:
-        # Clean up temporary upload file
-        try:
-            if os.path.exists(input_path):
-                os.remove(input_path)
-        except Exception as e:
-            print(f"Warning: Failed to delete temporary upload file: {e}")
-            
-        # Clean up custom srt file if passed
+        # Clean up temporary custom srt file if passed (keep input_path until periodic 15-min purge so re-styling works)
         if srt_path:
             try:
                 if os.path.exists(srt_path):
@@ -540,13 +540,15 @@ async def get_video_preview(
     border_style = validate_border_style(border_style)
     
     clean_color_code = font_color.replace("&", "").replace("#", "")
-    preview_filename = f"preview_{video_id}_{alignment}_{font_size}_{clean_color_code}.jpg"
+    safe_font_slug = sanitize_filename(font_name).replace(" ", "_")
+    preview_filename = f"preview_{video_id}_{alignment}_{font_size}_{clean_color_code}_{safe_font_slug}_{border_style}.jpg"
     preview_filepath = os.path.join(OUTPUT_DIR, preview_filename)
     
     if not is_safe_path(OUTPUT_DIR, preview_filepath):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid preview destination path.")
     
-    success = generate_subtitle_preview(
+    success = await asyncio.to_thread(
+        generate_subtitle_preview,
         task["filepath"],
         alignment,
         font_size,
@@ -575,7 +577,7 @@ async def process_video_endpoint(
     segmentation_mode: str = Form("line_by_line"),
     font_name: str = Form("Arial"),
     border_style: str = Form("outline"),
-    srt_path: Optional[str] = Form(None)
+    bilingual: bool = Form(False)
 ):
     """
     Step 3: Trigger background transcription and subtitle hardcoding.
@@ -584,8 +586,8 @@ async def process_video_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
         
     task = tasks_db[video_id]
-    if task["status"] in ["queued", "processing", "completed"]:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Task is already in state '{task['status']}'")
+    if task["status"] in ["queued", "processing"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Task is currently '{task['status']}'")
         
     if not os.path.exists(task["filepath"]) or not is_safe_path(UPLOAD_DIR, task["filepath"]):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded video file has been cleaned up. Please upload again.")
@@ -604,6 +606,7 @@ async def process_video_endpoint(
 
     task["status"] = "queued"
     task["target_language"] = target_language
+    task["error"] = None
 
     background_tasks.add_task(
         async_process_video_task, 
@@ -619,7 +622,8 @@ async def process_video_endpoint(
         segmentation_mode,
         font_name,
         border_style,
-        srt_path
+        None,
+        bilingual
     )
 
     return {
@@ -652,8 +656,8 @@ async def process_custom_video_endpoint(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
         
     task = tasks_db[video_id]
-    if task["status"] in ["queued", "processing", "completed"]:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Task is already in state '{task['status']}'")
+    if task["status"] in ["queued", "processing"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Task is currently '{task['status']}'")
         
     if not os.path.exists(task["filepath"]) or not is_safe_path(UPLOAD_DIR, task["filepath"]):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded video file has been cleaned up. Please upload again.")
@@ -746,11 +750,14 @@ async def transcribe_only_endpoint(
     
     try:
         from core_engine import transcribe_video, translate_srt, parse_srt
-        transcribe_video(task["filepath"], raw_srt, model_size=model_size, segmentation_mode=segmentation_mode)
-        translate_srt(raw_srt, translated_srt, target_language, bilingual=bilingual)
-        
-        blocks = parse_srt(translated_srt)
-        
+
+        def _run_transcribe():
+            transcribe_video(task["filepath"], raw_srt, model_size=model_size, segmentation_mode=segmentation_mode)
+            translate_srt(raw_srt, translated_srt, target_language, bilingual=bilingual)
+            return parse_srt(translated_srt)
+
+        blocks = await asyncio.to_thread(_run_transcribe)
+
         # Immediate cleanup of temporary intermediate files
         for temp_f in [raw_srt, translated_srt]:
             if os.path.exists(temp_f):
@@ -758,9 +765,10 @@ async def transcribe_only_endpoint(
                     os.remove(temp_f)
                 except Exception:
                     pass
-            
+
         return {"status": "success", "blocks": blocks}
     except Exception as e:
+        print(f"Transcription/translation endpoint error: {e}")
         for temp_f in [raw_srt, translated_srt]:
             if os.path.exists(temp_f):
                 try:
@@ -795,9 +803,9 @@ async def get_task_status(task_id: str):
 
 
 @app.get("/download/{task_id}")
-async def download_output_video(task_id: str):
+async def download_output_video(task_id: str, inline: bool = False):
     """
-    Download the subtitled output video once completed.
+    Download or stream inline the subtitled output video once completed.
     Enforces path traversal checks and UUID validation.
     """
     if not validate_uuid(task_id) or task_id not in tasks_db:
@@ -816,7 +824,10 @@ async def download_output_video(task_id: str):
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The subtitled video file could not be found on the server."
         )
-        
+
+    if inline:
+        return FileResponse(path=output_path, media_type="video/mp4")
+
     original_basename = os.path.splitext(sanitize_filename(task["original_filename"]))[0]
     safe_target = validate_language_code(task.get("target_language") or "subtitled")
     download_filename = f"{original_basename}_subtitled_{safe_target}.mp4"
