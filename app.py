@@ -17,198 +17,514 @@ st.set_page_config(
     layout="centered"
 )
 
-# Inject custom CSS for premium design
+# Inject custom CSS for dark editorial design
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Plus+Jakarta+Sans:wght@300;400;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap');
 
-    /* Global Body and Font Settings */
-    .stApp {
-        background-color: #0E111A;
-        font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+    /* Global page background & typography */
+    html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+        background-color: #121211 !important;
+        color: #EDEAE3 !important;
+        font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
     }
 
-    /* Completely hide Streamlit Cloud system elements */
-    #MainMenu, footer, header {
+    .stApp, .stApp p, .stApp span:not([data-testid="stIconMaterial"]), .stApp label, .stApp div, .stApp button, .stApp input, .stApp textarea,
+    div[role="dialog"], div[role="dialog"] p, div[role="dialog"] span:not([data-testid="stIconMaterial"]), div[role="dialog"] label, div[role="dialog"] button, div[role="dialog"] input, div[role="dialog"] textarea {
+        font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Hide Streamlit chrome */
+    #MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] {
         visibility: hidden !important;
         display: none !important;
     }
-    
-    /* Make block containers stretch beautifully without empty paddings */
-    .block-container {
-        padding-top: 2rem !important;
-        padding-bottom: 2rem !important;
+
+    /* Centered 1120px max-width container */
+    .block-container, [data-testid="stMainBlockContainer"] {
+        max-width: 1120px !important;
+        width: 100% !important;
+        margin: 0 auto !important;
+        padding: 64px 24px 36px 24px !important;
     }
 
-    /* Clean Hero Title */
+    /* Upload two-column layout: 64px gap, vertically centered, stacks on small screens */
+    [data-testid="stHorizontalBlock"]:has(.hero-title) {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 64px !important;
+        margin-bottom: 48px !important;
+    }
+
+    [data-testid="stHorizontalBlock"]:has(.hero-title) > [data-testid="stColumn"] {
+        flex: 1 1 0% !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+
+    [data-testid="stHorizontalBlock"]:has(.hero-title) > [data-testid="stColumn"]:last-child {
+        flex: 1.05 1 0% !important;
+    }
+
+    @media (max-width: 820px) {
+        [data-testid="stHorizontalBlock"]:has(.hero-title) {
+            flex-direction: column !important;
+            flex-wrap: wrap !important;
+            align-items: stretch !important;
+            gap: 32px !important;
+            margin-bottom: 32px !important;
+        }
+        [data-testid="stHorizontalBlock"]:has(.hero-title) > [data-testid="stColumn"],
+        [data-testid="stHorizontalBlock"]:has(.hero-title) > [data-testid="stColumn"]:last-child {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+        }
+        .block-container, [data-testid="stMainBlockContainer"] {
+            padding: 36px 18px 28px 18px !important;
+        }
+    }
+
+    /* Hero Title & Description */
     .hero-title {
-        color: #F8FAFC;
-        font-weight: 800;
-        font-size: 2.6rem;
-        text-align: center;
-        margin-bottom: 0.5rem;
-        font-family: 'Plus Jakarta Sans', sans-serif;
-        letter-spacing: -0.5px;
-        margin-top: 1rem;
+        color: #EDEAE3;
+        font-weight: 600;
+        font-size: 46px;
+        line-height: 1.08;
+        letter-spacing: -0.025em;
+        text-align: left;
+        margin: 0 0 20px 0;
     }
 
     .hero-subtitle {
-        color: #94A3B8;
-        font-size: 1.05rem;
-        text-align: center;
-        margin-bottom: 2rem;
-        font-weight: 300;
-        line-height: 1.5;
+        color: #A9A69E;
+        font-size: 17px;
+        font-weight: 400;
+        line-height: 1.55;
+        text-align: left;
+        margin: 0;
+        max-width: 440px;
     }
 
-    /* Dialog Style Overrides (Dark Mode) */
+    @media (max-width: 820px) {
+        .hero-title {
+            font-size: 34px;
+        }
+        .hero-subtitle {
+            font-size: 16px;
+            max-width: 100%;
+        }
+    }
+
+    /* Uploader widget label & help icon */
+    [data-testid="stFileUploader"] > label,
+    [data-testid="stFileUploader"] [data-testid="stWidgetLabel"] {
+        color: #EDEAE3 !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        margin-bottom: 10px !important;
+    }
+
+    [data-testid="stFileUploader"] [data-testid="stWidgetLabel"] p {
+        color: #EDEAE3 !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+    }
+
+    [data-testid="stFileUploader"] [data-testid="stTooltipHoverTarget"] svg {
+        color: #A9A69E !important;
+        stroke: #A9A69E !important;
+    }
+
+    [data-testid="stFileUploader"] [data-testid="stTooltipHoverTarget"]:hover svg {
+        color: #F5C542 !important;
+        stroke: #F5C542 !important;
+    }
+
+    /* File Uploader: ONE solid 16:10 box (min-height 260px), no second nested box */
+    [data-testid="stFileUploader"] {
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+    }
+
+    [data-testid="stFileUploaderDropzone"] {
+        background-color: #191917 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+        aspect-ratio: 16 / 10;
+        min-height: 260px !important;
+        width: 100% !important;
+        padding: 28px 24px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 14px !important;
+        text-align: center !important;
+        box-shadow: none !important;
+        transition: border-color 0.15s ease !important;
+    }
+
+    [data-testid="stFileUploaderDropzone"]:hover,
+    [data-testid="stFileUploaderDropzone"]:focus-within,
+    [data-testid="stFileUploaderDropzone"][aria-drag="true"] {
+        border-color: #F5C542 !important;
+        background-color: #191917 !important;
+    }
+
+    /* Subtle outline subtitle icon above button */
+    [data-testid="stFileUploaderDropzone"]::before {
+        content: "";
+        display: block;
+        width: 30px;
+        height: 22px;
+        order: 1;
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: contain;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='22' viewBox='0 0 30 22' fill='none'%3E%3Crect x='1' y='1' width='28' height='20' rx='3' stroke='%23A9A69E' stroke-width='1.5'/%3E%3Cline x1='7' y1='13.5' x2='17' y2='13.5' stroke='%23A9A69E' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='20' y1='13.5' x2='23' y2='13.5' stroke='%23A9A69E' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='7' y1='16.8' x2='12' y2='16.8' stroke='%23A9A69E' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='15' y1='16.8' x2='23' y2='16.8' stroke='%23A9A69E' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+    }
+
+    /* Place file limit instructions below button */
+    [data-testid="stFileUploaderDropzoneInstructions"],
+    [data-testid="stFileUploaderDropzoneInstructions"] > div {
+        order: 3 !important;
+        flex: 0 0 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        height: auto !important;
+        background: transparent !important;
+        border: none !important;
+    }
+
+    [data-testid="stFileUploaderDropzoneInstructions"] span,
+    [data-testid="stFileUploaderDropzoneInstructions"] small {
+        color: #A9A69E !important;
+        font-size: 13px !important;
+        font-weight: 400 !important;
+        line-height: 1.4 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    /* Button wrapper flex order = 2 (between icon and limit text) */
+    [data-testid="stFileUploaderDropzone"] > span {
+        order: 2 !important;
+        flex: 0 0 auto !important;
+        display: flex !important;
+        justify-content: center !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    /* Yellow Upload button inside dropzone (48px tall) */
+    [data-testid="stFileUploaderDropzone"] button {
+        order: 2 !important;
+        background-color: #F5C542 !important;
+        color: #161408 !important;
+        border: 1px solid #F5C542 !important;
+        border-radius: 6px !important;
+        height: 48px !important;
+        min-height: 48px !important;
+        padding: 0 30px !important;
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        width: auto !important;
+        margin: 0 !important;
+        gap: 0 !important;
+        box-shadow: none !important;
+        cursor: pointer !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+    }
+
+    [data-testid="stFileUploaderDropzone"] button div,
+    [data-testid="stFileUploaderDropzone"] button span {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    [data-testid="stFileUploaderDropzone"] button span:has([data-testid="stIconMaterial"]):not(:has(p)),
+    [data-testid="stFileUploaderDropzone"] button span:has(svg):not(:has(p)),
+    [data-testid="stFileUploaderDropzone"] button [data-testid="stIconMaterial"] {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    [data-testid="stFileUploaderDropzone"] button p,
+    [data-testid="stFileUploaderDropzone"] button span {
+        color: #161408 !important;
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        line-height: 1 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    [data-testid="stFileUploaderDropzone"] button:hover {
+        background-color: #E7B836 !important;
+        border-color: #E7B836 !important;
+    }
+
+    /* Uploaded file list shown below dropzone */
+    [data-testid="stFileUploaderFile"] {
+        background-color: #191917 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+        padding: 10px 14px !important;
+        margin-top: 12px !important;
+        color: #EDEAE3 !important;
+    }
+
+    [data-testid="stFileUploaderFileName"] {
+        color: #EDEAE3 !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+    }
+
+    [data-testid="stFileUploaderFile"] small {
+        color: #A9A69E !important;
+    }
+
+    [data-testid="stFileUploaderDeleteBtn"] button {
+        background: transparent !important;
+        border: none !important;
+        color: #A9A69E !important;
+        width: auto !important;
+        padding: 4px !important;
+        margin: 0 !important;
+    }
+
+    [data-testid="stFileUploaderDeleteBtn"] button:hover {
+        color: #F5C542 !important;
+    }
+
+    /* Dialog Panels */
     div[role="dialog"] {
-        background-color: #111827 !important;
-        border: 1px solid rgba(255, 255, 255, 0.08) !important;
-        border-radius: 16px !important;
-        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5) !important;
-        padding: 30px !important;
+        background-color: #191917 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+        box-shadow: none !important;
+        padding: 28px !important;
+        color: #EDEAE3 !important;
     }
 
-    div[role="dialog"] h1, div[role="dialog"] h2, div[role="dialog"] h3 {
-        font-family: 'Plus Jakarta Sans', sans-serif !important;
-        color: #F8FAFC !important;
+    div[role="dialog"] h1, div[role="dialog"] h2, div[role="dialog"] h3,
+    [data-testid="stDialogHeader"] {
+        color: #EDEAE3 !important;
+        font-weight: 600 !important;
     }
 
-    /* Sleek Card Headers */
     .custom-card-header {
-        font-weight: 700;
-        font-family: 'Plus Jakarta Sans', sans-serif;
-        color: #F8FAFC;
-        font-size: 1.35rem;
-        margin-top: 0.5rem;
+        font-weight: 600;
+        color: #EDEAE3;
+        font-size: 1.2rem;
+        margin-top: 0.25rem;
         margin-bottom: 1rem;
-        letter-spacing: -0.2px;
+        letter-spacing: -0.01em;
     }
 
-    /* File Uploader Container */
-    div[data-testid="stFileUploader"] {
-        background: rgba(15, 23, 42, 0.6) !important;
-        border: 2px dashed rgba(255, 255, 255, 0.15) !important;
-        border-radius: 14px !important;
-        padding: 40px 24px !important;
-        transition: border-color 0.2s ease, background-color 0.2s ease !important;
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2) !important;
-        text-align: center;
-    }
-
-    div[data-testid="stFileUploader"]:hover {
-        border-color: #3B82F6 !important;
-        background: rgba(15, 23, 42, 0.85) !important;
-    }
-
-    /* Buttons restyling */
-    div.stButton > button {
-        background: #2563EB !important;
-        color: white !important;
-        border: 1px solid rgba(255, 255, 255, 0.1) !important;
-        border-radius: 8px !important;
-        padding: 12px 24px !important;
-        font-weight: 600 !important;
-        font-size: 1rem !important;
-        transition: background-color 0.2s ease, border-color 0.2s ease !important;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2) !important;
-        width: 100% !important;
-        margin-top: 15px;
-    }
-
-    div.stButton > button:hover {
-        background: #1D4ED8 !important;
-        border-color: rgba(255, 255, 255, 0.2) !important;
-    }
-
-    div.stButton > button:active {
-        background: #1E40AF !important;
-    }
-
-    /* Download button */
+    /* Buttons (Primary = #F5C542 / #161408, Secondary = #121211 / #2E2D29) */
+    div.stButton > button,
     .stDownloadButton > button {
-        background: #059669 !important;
-        border: 1px solid rgba(255, 255, 255, 0.1) !important;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2) !important;
-        border-radius: 8px !important;
-        padding: 12px 24px !important;
+        border-radius: 6px !important;
+        padding: 10px 18px !important;
+        min-height: 44px !important;
         font-weight: 600 !important;
-        font-size: 1rem !important;
-        transition: background-color 0.2s ease !important;
+        font-size: 14px !important;
+        box-shadow: none !important;
         width: 100% !important;
+        margin-top: 10px;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
     }
 
-    .stDownloadButton > button:hover {
-        background: #047857 !important;
+    div.stButton > button[kind="primary"],
+    div.stButton > button[data-testid="stBaseButton-primary"],
+    .stDownloadButton > button[kind="primary"],
+    .stDownloadButton > button[data-testid="stBaseButton-primary"] {
+        background-color: #F5C542 !important;
+        color: #161408 !important;
+        border: 1px solid #F5C542 !important;
     }
 
-    /* Custom selectboxes/inputs */
-    div[data-baseweb="select"] > div {
-        background-color: #111827 !important;
-        border: 1px solid rgba(255, 255, 255, 0.1) !important;
-        border-radius: 8px !important;
-        color: white !important;
-        padding: 2px 4px !important;
+    div.stButton > button[kind="primary"] p,
+    div.stButton > button[data-testid="stBaseButton-primary"] p,
+    .stDownloadButton > button[kind="primary"] p,
+    .stDownloadButton > button[data-testid="stBaseButton-primary"] p {
+        color: #161408 !important;
     }
 
-    div[data-baseweb="input"] {
-        background-color: #111827 !important;
-        border: 1px solid rgba(255, 255, 255, 0.1) !important;
-        border-radius: 8px !important;
-        padding: 2px 4px !important;
+    div.stButton > button[kind="primary"]:hover,
+    div.stButton > button[data-testid="stBaseButton-primary"]:hover,
+    .stDownloadButton > button[kind="primary"]:hover,
+    .stDownloadButton > button[data-testid="stBaseButton-primary"]:hover {
+        background-color: #E7B836 !important;
+        border-color: #E7B836 !important;
     }
-    
-    div[data-baseweb="input"] input {
-        color: white !important;
+
+    div.stButton > button[kind="secondary"],
+    div.stButton > button[data-testid="stBaseButton-secondary"],
+    .stDownloadButton > button[kind="secondary"],
+    .stDownloadButton > button[data-testid="stBaseButton-secondary"] {
+        background-color: #121211 !important;
+        color: #EDEAE3 !important;
+        border: 1px solid #2E2D29 !important;
     }
-    
-    /* Sleek status banners */
-    div.stAlert {
-        background-color: rgba(17, 24, 39, 0.8) !important;
-        border: 1px solid rgba(255, 255, 255, 0.08) !important;
-        border-radius: 10px !important;
-        color: white !important;
+
+    div.stButton > button[kind="secondary"]:hover,
+    div.stButton > button[data-testid="stBaseButton-secondary"]:hover,
+    .stDownloadButton > button[kind="secondary"]:hover,
+    .stDownloadButton > button[data-testid="stBaseButton-secondary"]:hover {
+        border-color: #F5C542 !important;
+        color: #F5C542 !important;
     }
-    
-    /* Sleek divider */
+
+    div.stButton > button:disabled,
+    .stDownloadButton > button:disabled {
+        opacity: 0.45 !important;
+        cursor: not-allowed !important;
+    }
+
+    /* Form Controls: Dropdowns, Inputs, Textareas, Checkboxes, Expanders */
+    [data-testid="stSelectbox"] label p,
+    [data-testid="stTextInput"] label p,
+    [data-testid="stTextArea"] label p,
+    [data-testid="stCheckbox"] label p,
+    [data-testid="stSlider"] label p,
+    [data-testid="stColorPicker"] label p {
+        color: #EDEAE3 !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+    }
+
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="input"],
+    div[data-baseweb="textarea"],
+    [data-testid="stTextArea"] textarea {
+        background-color: #121211 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 6px !important;
+        color: #EDEAE3 !important;
+        box-shadow: none !important;
+    }
+
+    div[data-baseweb="select"] > div:focus-within,
+    div[data-baseweb="input"]:focus-within,
+    [data-testid="stTextArea"] textarea:focus {
+        border-color: #F5C542 !important;
+    }
+
+    div[data-baseweb="input"] input,
+    div[data-baseweb="select"] span,
+    [data-testid="stTextArea"] textarea {
+        color: #EDEAE3 !important;
+    }
+
+    [role="listbox"] {
+        background-color: #191917 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 6px !important;
+    }
+
+    [role="option"] {
+        color: #EDEAE3 !important;
+    }
+
+    [role="option"]:hover,
+    [role="option"][aria-selected="true"] {
+        background-color: #24231F !important;
+        color: #F5C542 !important;
+    }
+
+    /* Checkboxes, Sliders & Progress */
+    [data-testid="stCheckbox"] input:checked + div,
+    [data-baseweb="checkbox"] [aria-checked="true"] {
+        background-color: #F5C542 !important;
+        border-color: #F5C542 !important;
+    }
+
+    [data-testid="stProgress"] > div > div > div {
+        background-color: #F5C542 !important;
+    }
+
+    /* Expander */
+    [data-testid="stExpander"] {
+        background-color: #121211 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+    }
+
+    [data-testid="stExpander"] summary {
+        color: #EDEAE3 !important;
+    }
+
+    /* Alerts & Messages */
+    div.stAlert, [data-testid="stAlert"], [data-testid="stNotification"] {
+        background-color: #191917 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+        color: #EDEAE3 !important;
+        box-shadow: none !important;
+    }
+
+    /* Video & Image Previews */
+    [data-testid="stVideo"] video,
+    [data-testid="stImage"] img {
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+    }
+
+    /* Dividers & Captions */
     hr {
-        border-color: rgba(255, 255, 255, 0.08) !important;
-        margin: 2rem 0 !important;
-    }
-    
-    /* Captions */
-    .stCaption {
-        color: #94A3B8 !important;
-        font-weight: 300;
-        text-align: center;
-        margin-top: 1.5rem;
+        border-color: #2E2D29 !important;
+        margin: 1.5rem 0 !important;
     }
 
-    /* Clean Spinner Container */
+    .stCaption, [data-testid="stCaptionContainer"] {
+        color: #A9A69E !important;
+    }
+
+    /* Progress Loader Container */
     .loader-container {
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 35px 25px;
-        background: #111827 !important;
-        border: 1px solid rgba(255, 255, 255, 0.08) !important;
-        border-radius: 14px !important;
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3) !important;
-        margin: 25px auto !important;
+        padding: 32px 24px;
+        background: #121211 !important;
+        border: 1px solid #2E2D29 !important;
+        border-radius: 12px !important;
+        box-shadow: none !important;
+        margin: 20px auto !important;
         max-width: 420px !important;
+        text-align: center;
     }
-    
+
     .clean-spinner {
-        width: 40px;
-        height: 40px;
-        border: 3px solid rgba(255, 255, 255, 0.1);
-        border-top-color: #3B82F6;
+        width: 36px;
+        height: 36px;
+        border: 3px solid #2E2D29;
+        border-top-color: #F5C542;
         border-radius: 50%;
         animation: spinner-rotate 0.8s linear infinite;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
     }
 
     @keyframes spinner-rotate {
@@ -216,29 +532,69 @@ st.markdown(
             transform: rotate(360deg);
         }
     }
-    
+
     .loader-title {
-        font-family: 'Plus Jakarta Sans', sans-serif !important;
-        color: #F8FAFC !important;
-        font-size: 1.15rem !important;
-        font-weight: 700 !important;
-        margin-bottom: 6px !important;
-        letter-spacing: -0.2px !important;
-    }
-    
-    .loader-subtitle {
-        font-family: 'Outfit', sans-serif !important;
-        color: #94A3B8 !important;
-        font-size: 0.9rem !important;
-        font-weight: 300 !important;
-    }
-
-    /* Style closed font selectbox to display its selected value in the selected font family style */
-    div[data-testid="stSelectbox"]:has(label[id^="font-name"]) div[data-baseweb="select"] span {
+        color: #EDEAE3 !important;
+        font-size: 1.05rem !important;
         font-weight: 600 !important;
+        margin-bottom: 6px !important;
     }
 
-    /* Hide Streamlit element wrapper containers that only contain style blocks to prevent layout shifts */
+    .loader-subtitle {
+        color: #A9A69E !important;
+        font-size: 0.9rem !important;
+        font-weight: 400 !important;
+    }
+
+    /* Font Preview Banner */
+    .font-preview-banner {
+        background-color: #121211;
+        padding: 12px 16px;
+        border-radius: 12px;
+        border: 1px solid #2E2D29;
+        text-align: center;
+        margin: 12px 0 20px 0;
+        width: 100%;
+    }
+
+    .font-preview-sample {
+        font-size: 1.2rem;
+        color: #EDEAE3;
+        font-weight: 600;
+    }
+
+    /* Footer */
+    .app-footer {
+        border-top: 1px solid #2E2D29;
+        margin-top: 56px;
+        padding-top: 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+        font-size: 13px;
+        color: #A9A69E;
+    }
+
+    .app-footer-links {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+    }
+
+    .app-footer-links a {
+        color: #EDEAE3;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        transition: color 0.15s ease;
+    }
+
+    .app-footer-links a:hover {
+        color: #F5C542;
+    }
+
+    /* Hide empty style element containers */
     div.element-container:has(style) {
         display: none !important;
         height: 0 !important;
@@ -246,41 +602,29 @@ st.markdown(
         padding: 0 !important;
     }
 
-    /* Style individual option items inside the detached React portal select dropdown */
-    /* Target lists containing exactly 12 items (which uniquely isolates the Font select box) */
+    /* Font dropdown options rendered in their native font family */
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(1),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(1) { font-family: 'Arial', sans-serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(2),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(2) { font-family: 'Arial Black', sans-serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(3),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(3) { font-family: 'Calibri', sans-serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(4),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(4) { font-family: 'Comic Sans MS', cursive !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(5),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(5) { font-family: 'Consolas', monospace !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(6),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(6) { font-family: 'Courier New', monospace !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(7),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(7) { font-family: 'Georgia', serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(8),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(8) { font-family: 'Impact', sans-serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(9),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(9) { font-family: 'Tahoma', sans-serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(10),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(10) { font-family: 'Times New Roman', serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(11),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(11) { font-family: 'Trebuchet MS', sans-serif !important; }
-
     [role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) [role="option"]:nth-child(12),
     ul[role="listbox"]:has(> :nth-child(12)):not(:has(> :nth-child(13))) li:nth-child(12) { font-family: 'Verdana', sans-serif !important; }
     </style>
@@ -548,19 +892,6 @@ LANGUAGES = {
 
 # Sort alphabetically for user-friendly selectbox search
 LANGUAGES = dict(sorted(LANGUAGES.items()))
-
-# Hero Title and Subtitle Header
-st.markdown('<div class="hero-title">Multilingual Video Subtitle Generator</div>', unsafe_allow_html=True)
-st.markdown(
-    '<div class="hero-subtitle">Upload a video with speech, select your target translation language, and burn customized subtitles directly into your video file instantly.</div>', 
-    unsafe_allow_html=True
-)
-
-# Show running mode banner only if connected to backend API
-if st.session_state.use_api:
-    st.success("Connected to backend API server.")
-
-st.divider()
 
 # Initialize state machine variables
 if "step" not in st.session_state:
@@ -916,8 +1247,8 @@ def show_configure_dialog():
                 
             # Full-width Style Preview Banner below Row 1
             st.markdown(f"""
-            <div style="background-color: #1E222B; padding: 10px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); text-align: center; margin-top: 15px; margin-bottom: 20px; width: 100%;">
-                <span style="font-family: '{font_name}', sans-serif; font-size: 1.25rem; color: #E5E7EB; font-weight: 600;">
+            <div class="font-preview-banner">
+                <span class="font-preview-sample" style="font-family: '{font_name}', sans-serif !important;">
                     {font_name} Style Preview
                 </span>
             </div>
@@ -1035,7 +1366,7 @@ def show_configure_dialog():
                 except Exception as e:
                     st.warning(f"Preview rendering skipped: {e}")
                     
-            if st.button("Prepare Subtitles & Open Editor"):
+            if st.button("Prepare Subtitles & Open Editor", type="primary"):
                 st.session_state.params = {
                     "target_lang_code": target_lang_code,
                     "align_code": align_code,
@@ -1064,7 +1395,7 @@ def show_configure_dialog():
                 for idx, block in enumerate(st.session_state.srt_blocks):
                     col_idx, col_time, col_field = st.columns([1, 2, 7])
                     with col_idx:
-                        st.markdown(f"<strong style='color:#38BDF8;'>#{block['index']}</strong>", unsafe_allow_html=True)
+                        st.markdown(f"<strong style='color:#EDEAE3;'>#{block['index']}</strong>", unsafe_allow_html=True)
                     with col_time:
                         st.caption(block['timestamp'])
                     with col_field:
@@ -1140,8 +1471,8 @@ def show_configure_dialog():
                     
                 # Full-width Style Preview Banner below Row 1 (Edit Settings)
                 st.markdown(f"""
-                <div style="background-color: #1E222B; padding: 10px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); text-align: center; margin-top: 15px; margin-bottom: 20px; width: 100%;">
-                    <span style="font-family: '{font_name}', sans-serif; font-size: 1.25rem; color: #E5E7EB; font-weight: 600;">
+                <div class="font-preview-banner">
+                    <span class="font-preview-sample" style="font-family: '{font_name}', sans-serif !important;">
                         {font_name} Style Preview
                     </span>
                 </div>
@@ -1204,7 +1535,7 @@ def show_configure_dialog():
                     disabled=not bool(st.session_state.srt_blocks)
                 )
             with col_go:
-                if st.button("Generate Subtitled Video"):
+                if st.button("Generate Subtitled Video", type="primary"):
                     st.session_state.is_processing = True
                     st.rerun()
 
@@ -1228,7 +1559,8 @@ def show_download_dialog():
                 data=st.session_state.final_video_bytes,
                 file_name=output_filename,
                 mime="video/mp4",
-                on_click="ignore"
+                on_click="ignore",
+                type="primary"
             )
             
         with col_dl_srt:
@@ -1266,11 +1598,22 @@ def show_download_dialog():
 
 # STEP 1: Upload Screen
 if st.session_state.step == "upload":
-    uploaded_file = st.file_uploader(
-        "Choose a video file...", 
-        type=["mp4", "mov", "avi", "mkv"],
-        help="Upload your video file (MP4, MOV, AVI, or MKV)."
-    )
+    col_hero_left, col_hero_right = st.columns([1, 1.05], vertical_alignment="center")
+    with col_hero_left:
+        st.markdown('<div class="hero-title">Multilingual Video Subtitle Generator</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="hero-subtitle">Upload a video with speech, select your target translation language, and burn customized subtitles directly into your video file instantly.</div>',
+            unsafe_allow_html=True
+        )
+    with col_hero_right:
+        uploaded_file = st.file_uploader(
+            "Choose a video file...", 
+            type=["mp4", "mov", "avi", "mkv"],
+            help="Upload your video file (MP4, MOV, AVI, or MKV)."
+        )
+
+    if st.session_state.use_api:
+        st.success("Connected to backend API server.")
 
     if uploaded_file:
         if st.session_state.use_api:
@@ -1310,27 +1653,45 @@ if st.session_state.step == "upload":
 
 # STEP 2: Customization Modal Dialog
 elif st.session_state.step == "configure":
+    st.markdown('<div class="hero-title">Multilingual Video Subtitle Generator</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="hero-subtitle">Upload a video with speech, select your target translation language, and burn customized subtitles directly into your video file instantly.</div>',
+        unsafe_allow_html=True
+    )
+    if st.session_state.use_api:
+        st.success("Connected to backend API server.")
+    st.divider()
     st.info("The customization options are open in the dialog popup overlay.")
-    if st.button("Re-open Configuration Dialog"):
+    if st.button("Re-open Configuration Dialog", type="primary"):
         show_configure_dialog()
     else:
         show_configure_dialog()
 
 # STEP 3: Success & Download Screen Modal Dialog
 elif st.session_state.step == "download":
+    st.markdown('<div class="hero-title">Multilingual Video Subtitle Generator</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="hero-subtitle">Upload a video with speech, select your target translation language, and burn customized subtitles directly into your video file instantly.</div>',
+        unsafe_allow_html=True
+    )
+    if st.session_state.use_api:
+        st.success("Connected to backend API server.")
+    st.divider()
     st.info("The finalized video is ready in the popup download overlay.")
-    if st.button("Re-open Download & Share Dialog"):
+    if st.button("Re-open Download & Share Dialog", type="primary"):
         show_download_dialog()
     else:
         show_download_dialog()
 
 
-st.divider()
 st.markdown(
     """
-    <div style="text-align: center; color: #64748B; font-size: 0.85rem; margin-top: 1.5rem; margin-bottom: 1.5rem;">
-        <p style="margin-bottom: 0.4rem; color: #94A3B8;">Multilingual Video Subtitle Generator &bull; Developed by Muhammad Ubaid Raza</p>
-        <p><a href="https://github.com/UbaidRaza-jpg/Multilingual-Video-Subtitle-Generator" target="_blank" style="color: #38BDF8; text-decoration: none; margin: 0 8px;">GitHub Repository</a> &bull; <a href="https://ubaidraza-jpg.github.io/portfolio/" target="_blank" style="color: #38BDF8; text-decoration: none; margin: 0 8px;">Portfolio</a></p>
+    <div class="app-footer">
+        <div>Multilingual Video Subtitle Generator &bull; Developed by Muhammad Ubaid Raza</div>
+        <div class="app-footer-links">
+            <a href="https://github.com/UbaidRaza-jpg/Multilingual-Video-Subtitle-Generator" target="_blank">GitHub Repository</a>
+            <a href="https://ubaidraza-jpg.github.io/portfolio/" target="_blank">Portfolio</a>
+        </div>
     </div>
     """,
     unsafe_allow_html=True
